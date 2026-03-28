@@ -1,0 +1,331 @@
+import 'package:flutter/material.dart';
+import 'dart:math';
+import 'dart:async';
+
+void main() {
+  runApp(StudyPlannerApp());
+}
+
+class StudyPlannerApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: "Study Planner",
+      theme: ThemeData(primarySwatch: Colors.indigo),
+      home: MainScreen(),
+    );
+  }
+}
+
+enum TaskPriority { high, medium, low }
+
+class Task {
+  String title;
+  DateTime dueDate;
+  bool isCompleted;
+  bool isLate;
+  TaskPriority priority;
+
+  Task(this.title, this.dueDate,
+      {this.isCompleted = false,
+      this.isLate = false,
+      this.priority = TaskPriority.medium});
+}
+
+class MainScreen extends StatefulWidget {
+  @override
+  _MainScreenState createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  int selectedIndex = 0;
+  List<Task> tasks = [];
+
+  // ---------- TASK FUNCTIONS ----------
+
+  void addTask(String title, DateTime date, TaskPriority priority) {
+    setState(() {
+      Task task = Task(title, date, priority: priority);
+      tasks.add(task);
+      scheduleReminder(task);
+    });
+  }
+
+  void scheduleReminder(Task task) {
+    Duration diff = task.dueDate.difference(DateTime.now());
+
+    if (diff.inSeconds > 0) {
+      Future.delayed(diff, () {
+        if (!task.isCompleted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("⏰ Reminder: ${task.title} is due!")),
+          );
+        }
+      });
+    }
+  }
+
+  void showStatus(String msg) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  void toggleTask(int index) {
+    setState(() {
+      Task task = tasks[index];
+      task.isCompleted = !task.isCompleted;
+
+      if (task.isCompleted) {
+        if (DateTime.now().isAfter(task.dueDate)) {
+          task.isLate = true;
+          showStatus("⚠️ ${task.title} completed late");
+        } else {
+          showStatus("✅ ${task.title} completed on time");
+        }
+      }
+    });
+  }
+
+  void deleteTask(int index) {
+    setState(() {
+      tasks.removeAt(index);
+    });
+  }
+
+  Color getPriorityColor(TaskPriority p) {
+    switch (p) {
+      case TaskPriority.high:
+        return Colors.red.shade200;
+      case TaskPriority.medium:
+        return Colors.yellow.shade200;
+      case TaskPriority.low:
+        return Colors.green.shade200;
+    }
+  }
+
+  // ---------- PIE CHART ----------
+
+  Widget buildChartScreen() {
+    int completed =
+        tasks.where((t) => t.isCompleted && !t.isLate).length;
+    int late = tasks.where((t) => t.isLate).length;
+    int pending = tasks.where((t) => !t.isCompleted).length;
+
+    int total = completed + late + pending;
+    if (total == 0) total = 1;
+
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          CustomPaint(
+            size: Size(200, 200),
+            painter: PiePainter(
+              completed / total,
+              late / total,
+              pending / total,
+            ),
+          ),
+          SizedBox(height: 20),
+          Text("🟢 On Time"),
+          Text("🔴 Late"),
+          Text("🔵 Pending"),
+        ],
+      ),
+    );
+  }
+
+  // ---------- PROGRESS ----------
+
+  double getProgress() {
+    if (tasks.isEmpty) return 0;
+    int completed = tasks.where((t) => t.isCompleted).length;
+    return completed / tasks.length;
+  }
+
+  Widget buildProgressScreen() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text("Overall Progress", style: TextStyle(fontSize: 22)),
+          SizedBox(height: 20),
+          CircularProgressIndicator(value: getProgress()),
+          SizedBox(height: 10),
+          Text("${(getProgress() * 100).toStringAsFixed(0)}%"),
+        ],
+      ),
+    );
+  }
+
+  // ---------- TASK SCREEN ----------
+
+  Widget buildTaskScreen() {
+    List<Task> pending = tasks.where((t) => !t.isCompleted).toList();
+    List<Task> completed = tasks.where((t) => t.isCompleted).toList();
+
+    return ListView(
+      padding: EdgeInsets.all(10),
+      children: [
+        Text("Pending Tasks", style: TextStyle(fontSize: 18)),
+        ...pending.map((task) {
+          int i = tasks.indexOf(task);
+          return Card(
+            color: getPriorityColor(task.priority),
+            child: ListTile(
+              title: Text(task.title),
+              subtitle:
+                  Text("Due: ${task.dueDate.toString().split(' ')[0]}"),
+              leading: Checkbox(
+                  value: task.isCompleted,
+                  onChanged: (_) => toggleTask(i)),
+              trailing: IconButton(
+                  icon: Icon(Icons.delete),
+                  onPressed: () => deleteTask(i)),
+            ),
+          );
+        }),
+        SizedBox(height: 20),
+        Text("Completed Tasks", style: TextStyle(fontSize: 18)),
+        ...completed.map((task) {
+          int i = tasks.indexOf(task);
+          return Card(
+            color: task.isLate ? Colors.red[200] : Colors.green[200],
+            child: ListTile(
+              title: Text(task.title,
+                  style: TextStyle(
+                      decoration: TextDecoration.lineThrough)),
+              subtitle:
+                  Text(task.isLate ? "Completed Late" : "On Time"),
+              leading: Checkbox(
+                  value: task.isCompleted,
+                  onChanged: (_) => toggleTask(i)),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  // ---------- UI ----------
+
+  @override
+  Widget build(BuildContext context) {
+    List screens = [
+      buildProgressScreen(),
+      buildTaskScreen(),
+      buildChartScreen(),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(title: Text("Study Planner")),
+      body: Row(
+        children: [
+          NavigationRail(
+            selectedIndex: selectedIndex,
+            onDestinationSelected: (i) {
+              setState(() => selectedIndex = i);
+            },
+            labelType: NavigationRailLabelType.all,
+            destinations: [
+              NavigationRailDestination(
+                  icon: Icon(Icons.show_chart), label: Text("Progress")),
+              NavigationRailDestination(
+                  icon: Icon(Icons.list), label: Text("Tasks")),
+              NavigationRailDestination(
+                  icon: Icon(Icons.pie_chart), label: Text("Graph")),
+            ],
+          ),
+          Expanded(child: screens[selectedIndex]),
+        ],
+      ),
+      floatingActionButton: selectedIndex == 1
+          ? FloatingActionButton(
+              onPressed: showAddTaskDialog,
+              child: Icon(Icons.add),
+            )
+          : null,
+    );
+  }
+
+  void showAddTaskDialog() async {
+    TextEditingController controller = TextEditingController();
+    DateTime? selectedDate;
+    TaskPriority selectedPriority = TaskPriority.medium;
+
+    await showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text("Add Task"),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: controller),
+          ElevatedButton(
+            child: Text("Pick Date"),
+            onPressed: () async {
+              selectedDate = await showDatePicker(
+                context: context,
+                initialDate: DateTime.now(),
+                firstDate: DateTime(2023),
+                lastDate: DateTime(2100),
+              );
+            },
+          ),
+          DropdownButton<TaskPriority>(
+            value: selectedPriority,
+            onChanged: (val) => selectedPriority = val!,
+            items: TaskPriority.values
+                .map((p) => DropdownMenuItem(
+                      value: p,
+                      child: Text(p.toString().split('.').last),
+                    ))
+                .toList(),
+          )
+        ]),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              if (controller.text.isNotEmpty && selectedDate != null) {
+                addTask(controller.text, selectedDate!, selectedPriority);
+              }
+              Navigator.pop(context);
+            },
+            child: Text("Add"),
+          )
+        ],
+      ),
+    );
+  }
+}
+
+// ---------- PIE DRAW ----------
+
+class PiePainter extends CustomPainter {
+  final double a, b, c;
+  PiePainter(this.a, this.b, this.c);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    double start = -pi / 2;
+
+    paint.color = Colors.green;
+    canvas.drawArc(Rect.fromLTWH(0, 0, size.width, size.height),
+        start, 2 * pi * a, true, paint);
+
+    start += 2 * pi * a;
+
+    paint.color = Colors.red;
+    canvas.drawArc(Rect.fromLTWH(0, 0, size.width, size.height),
+        start, 2 * pi * b, true, paint);
+
+    start += 2 * pi * b;
+
+    paint.color = Colors.blue;
+    canvas.drawArc(Rect.fromLTWH(0, 0, size.width, size.height),
+        start, 2 * pi * c, true, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
